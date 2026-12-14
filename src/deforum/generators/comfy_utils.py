@@ -15,6 +15,7 @@ import requests
 import torch
 import torchsde
 
+from deforum.generators.comfy_nodes import COMFY_CUSTOM_NODES
 from deforum.generators.rng_noise_generator import randn_local
 from deforum.utils.constants import config
 from deforum.utils.logging_config import logger
@@ -126,6 +127,26 @@ loaded_objects = {}
 last_helds = {}
 def globals_cleanup(prompt):
     pass
+
+
+def install_comfy_custom_nodes(comfy_path: str) -> None:
+    try:
+        print("Initializing and updating git submodules...")
+        subprocess.check_call(['git', 'submodule', 'update', '--init', '--recursive'])
+        print("Submodules initialized and updated.")
+    except subprocess.CalledProcessError as e:
+        print(f"Failed to initialize submodules: {e}")
+
+    with change_dir(os.path.join(comfy_path, 'custom_nodes')):
+        for node in COMFY_CUSTOM_NODES:
+            if not os.path.exists(os.path.join(os.getcwd(), node.name)):
+                clone_repo(node.url, node.commit)
+
+
+def ensure_ip_adapter_models() -> None:
+    download_models(ip_adapter_model_dict)
+
+
 def ensure_comfy(custom_path=None):
     """
     Add 'ComfyUI' to the sys.path
@@ -134,32 +155,11 @@ def ensure_comfy(custom_path=None):
     if not comfy_initialized:
         comfy_initialized = True
 
-        curr_folder = os.getcwd()
-        comfy_submodules = [
-            ('https://github.com/ltdrdata/ComfyUI-Impact-Pack', '48d9ce7528f83074b6db7a7b15ef7e88c7134aa5'),
-            ('https://github.com/XmYx/ComfyUI-Inspire-Pack', 'd40389f93d6f42b44e0e2f02190a216762d028d8'),
-            ('https://github.com/shiimizu/ComfyUI_smZNodes', 'a1627ce2ade31822694d82aa9600a4eff0f99d69'),
-            ('https://github.com/gameltb/ComfyUI_stable_fast', 'c0327e6f076bd8a36e3c29f3594025c76cf9beae'),
-            ('https://github.com/cubiq/ComfyUI_IPAdapter_plus', '20125bf9394b1bc98ef3228277a31a3a52c72fc2')
-        ]
         comfy_path = custom_path or config.comfy_path
-        comfy_submodule_folder = os.path.join(comfy_path, 'custom_nodes')
-
-        # if not os.path.exists(config.comfy_path):
-        try:
-            print("Initializing and updating git submodules...")
-            subprocess.check_call(['git', 'submodule', 'update', '--init', '--recursive'])
-            print("Submodules initialized and updated.")
-        except subprocess.CalledProcessError as e:
-            print(f"Failed to initialize submodules: {e}")
-
-        with change_dir(comfy_submodule_folder):
-            for module, commit_id in comfy_submodules:
-                if not os.path.exists(os.path.join(os.getcwd(), module.split("/")[-1])):
-                    clone_repo(module, commit_id)
-
-        os.chdir(curr_folder)
-        download_models(ip_adapter_model_dict)
+        if config.comfy_auto_install:
+            install_comfy_custom_nodes(comfy_path)
+        else:
+            logger.info("COMFY_AUTO_INSTALL is off, using the custom nodes already installed")
         if comfy_path is not None and os.path.isdir(comfy_path):
             sys.path.append(comfy_path)
             print(f"'{comfy_path}' added to sys.path")

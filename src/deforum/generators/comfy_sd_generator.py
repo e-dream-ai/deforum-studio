@@ -8,7 +8,7 @@ prompts and other conditioning factors.
 """
 import os
 import secrets
-from typing import Any, Dict, Sequence, Tuple
+from typing import Any, Dict, Optional, Sequence, Tuple
 
 import numpy as np
 import torch
@@ -22,7 +22,7 @@ from ..utils.constants import config
 from ..utils.model_download import (
     download_from_civitai_by_version_id,
 )
-from .comfy_utils import ensure_comfy
+from .comfy_utils import ensure_comfy, ensure_ip_adapter_models
 from .rng_noise_generator import ImageRNGNoise
 
 
@@ -68,6 +68,9 @@ class ComfyDeforumGenerator:
         self.model = None
         self.clip = None
         self.vae = None
+        self._base_model: Optional[Any] = None
+        self._base_clip: Optional[Any] = None
+        self._ip_adapter_applied = False
         self.ip_loader_node = None
         self.clip_vision_loader_node = None
         self.ip_adapter_apply_node = None
@@ -91,8 +94,8 @@ class ComfyDeforumGenerator:
 
     def configure_loras(self, loras: Sequence[LoraSpec]) -> None:
         configured = tuple(loras)
-        if self.model_loaded and configured != self._configured_loras:
-            raise RuntimeError("LoRAs cannot change after generation has started")
+        if configured == self._configured_loras:
+            return
         self._configured_loras = configured
         self._loras_applied = False
 
@@ -189,8 +192,10 @@ class ComfyDeforumGenerator:
             self.cleanup()
         if not self.model_loaded:
             self.load_model()
+        self._apply_configured_loras()
         from nodes import NODE_CLASS_MAPPINGS
         if self.ip_loader_node is None:
+            ensure_ip_adapter_models()
             self.ip_loader_node = NODE_CLASS_MAPPINGS['IPAdapterModelLoader']()
             self.clip_vision_loader_node = NODE_CLASS_MAPPINGS['CLIPVisionLoader']()
             self.ip_adapter_apply_node = NODE_CLASS_MAPPINGS['IPAdapterAdvanced']()
@@ -209,6 +214,7 @@ class ComfyDeforumGenerator:
                                                                 start_at=start,
                                                                 end_at=end,
                                                                 embeds_scaling='V only')[0]
+        self._ip_adapter_applied = True
 
     @torch.inference_mode()
     def encode_latent(
@@ -308,6 +314,7 @@ class ComfyDeforumGenerator:
         )[0]
         return conds
 
+    @torch.inference_mode()
     def load_model(self):
         """
         Load the model, CLIP, and VAE components.
@@ -333,13 +340,14 @@ class ComfyDeforumGenerator:
     def _apply_configured_loras(self) -> None:
         if self._loras_applied:
             return
-        if self.model is None or self.clip is None:
+        if self._base_model is None or self._base_clip is None:
             raise RuntimeError("The base model must be loaded before applying LoRAs")
 
+        model, clip = self._base_model, self._base_clip
         for lora in self._configured_loras:
-            self.model, self.clip = self.load_lora(
-                self.model,
-                self.clip,
+            model, clip = self.load_lora(
+                model,
+                clip,
                 str(lora.path),
                 lora.strength_model,
                 lora.strength_clip,
@@ -348,6 +356,9 @@ class ComfyDeforumGenerator:
                 f"Applied LoRA '{lora.alias}' at strength {lora.strength_model:g}"
             )
 
+        self.model = model
+        self.clip = clip
+        self._ip_adapter_applied = False
         self.cond = None
         self.n_cond = None
         self.prompt = ""
@@ -394,6 +405,9 @@ class ComfyDeforumGenerator:
         settings_dict["t_max"] = 0.0
         self.model = settings_node.run(self.model, **settings_dict)[0]
         self.clip = settings_node.run(self.clip, **settings_dict)[0]
+        self._base_model = self.model
+        self._base_clip = self.clip
+        self._loras_applied = False
         self.model_loaded = True
 
     def load_lora_from_civitai(
@@ -720,12 +734,22 @@ class ComfyDeforumGenerator:
         sample = sample.movedim(1, -1)
         return sample
 
+    def release_run_state(self) -> None:
+        if self._ip_adapter_applied or self.optimized:
+            self._loras_applied = False
+        self.optimized = False
+        self.current_optimization = ""
+        self.cond = None
+        self.n_cond = None
+        self.prompt = ""
+        self.n_prompt = ""
+        self.rng = None
+
     def cleanup(self):
         """
         Cleanup resources and unload the model from the GPU.
         """
-        self.optimized = False
-        self.current_optimization = ""
+        self.release_run_state()
         if self.model is not None:
             self.model.unpatch_model(device_to="cpu")
         if self.vae is not None:
@@ -733,14 +757,13 @@ class ComfyDeforumGenerator:
         self.model = None
         self.vae = None
         self.clip = None
+        self._base_model = None
+        self._base_clip = None
         self.model_loaded = False
         self.loaded_loras.clear()
         self._configured_loras = ()
         self._loras_applied = False
-        self.cond = None
-        self.n_cond = None
-        self.prompt = ""
-        self.n_prompt = ""
+        self._ip_adapter_applied = False
         torch.cuda.empty_cache()
         torch.cuda.ipc_collect()
 

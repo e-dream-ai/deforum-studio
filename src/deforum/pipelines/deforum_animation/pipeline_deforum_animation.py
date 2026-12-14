@@ -126,6 +126,7 @@ class DeforumAnimationPipeline(DeforumBase):
         self.raft_model = None
         self.loaded_depth_model = ""
         self.depth_model = None
+        self.keep_models_loaded: bool = False
 
     @deforumdoc
     def __call__(self, settings_file: str = None, callback=None, *args, **kwargs) -> DeforumGenerationObject:
@@ -272,30 +273,24 @@ class DeforumAnimationPipeline(DeforumBase):
         self.gen.predict_depths = self.gen.use_depth_warping or self.gen.save_depth_maps
         self.gen.predict_depths = self.gen.predict_depths or (
                 self.gen.hybrid_composite and self.gen.hybrid_comp_mask_type in ['Depth', 'Video Depth'])
-        if self.gen.predict_depths and (self.depth_model is None or self.loaded_depth_model != self.gen.depth_algorithm.lower()):
-            # if self.opts is not None:
-            #     self.keep_in_vram = self.opts.data.get("deforum_keep_3d_models_in_vram")
-            # else:
+        if self.gen.predict_depths:
+            depth_algorithm = self.gen.depth_algorithm.lower()
             self.gen.keep_in_vram = True
-            # device = ('cpu' if cmd_opts.lowvram or cmd_opts.medvram else self.root.device)
-            # TODO Set device in root in webui
-            device = "cuda"
-            self.depth_model = DepthModel(config.other_model_dir, device, self.gen.half_precision,
-                                     keep_in_vram=self.gen.keep_in_vram,
-                                     depth_algorithm=self.gen.depth_algorithm, Width=self.gen.width,
-                                     Height=self.gen.height,
-                                     midas_weight=self.gen.midas_weight)
-            if 'adabins' in self.gen.depth_algorithm.lower():
-                self.gen.use_adabins = True
-
-                logger.info("Setting AdaBins usage")
+            self.depth_model = DepthModel(config.other_model_dir, "cuda", self.gen.half_precision,
+                                          keep_in_vram=self.gen.keep_in_vram,
+                                          depth_algorithm=self.gen.depth_algorithm, Width=self.gen.width,
+                                          Height=self.gen.height,
+                                          midas_weight=self.gen.midas_weight)
             logger.info("[ Loaded Depth model ]")
-            self.loaded_depth_model = self.gen.depth_algorithm.lower()
+            self.loaded_depth_model = depth_algorithm
+            if 'adabins' in depth_algorithm:
+                self.gen.use_adabins = True
+                logger.info("Setting AdaBins usage")
             # depth-based hybrid composite mask requires saved depth maps
             if self.gen.hybrid_composite != 'None' and self.gen.hybrid_comp_mask_type == 'Depth':
                 self.gen.save_depth_maps = True
         else:
-            if self.depth_model is not None:
+            if self.depth_model is not None and not self.keep_models_loaded:
                 self.depth_model.to('cpu')
                 del self.depth_model
                 torch.cuda.empty_cache()
@@ -771,6 +766,13 @@ class DeforumAnimationPipeline(DeforumBase):
         return processed
 
     def cleanup(self):
+        if self.keep_models_loaded and hasattr(self.generator, 'release_run_state'):
+            self.generator.release_run_state()
+            torch.cuda.empty_cache()
+            torch.cuda.ipc_collect()
+            gc.collect()
+            return
+
         # Iterate over all attributes of the class instance
         if hasattr(self.generator, 'cleanup'):
             self.generator.cleanup()

@@ -114,7 +114,9 @@ _deps = [
     'coverage>=7.5.2',
     'librosa>=0.10.0.post2',
     'contexttimer>=0.3.3',
-    'pydub>=0.23.0'
+    'pydub>=0.23.0',
+    'lark>=1.1.9',
+    'ultralytics>=8.2.0,!=8.2.5'
 ]
 
 # this is a lookup table with items like:
@@ -232,10 +234,13 @@ install_requires = deps_list('torch',
                              'GitPython',
                              'librosa',
                              'contexttimer',
-                             'pydub'
+                             'pydub',
+                             'lark'
                              )
 
 extras['dev'] = deps_list('pytest', 'ruff', 'pylint', 'syrupy', 'pytest-cov', 'coverage')
+
+extras['comfy_nodes'] = deps_list('ultralytics')
 
 extras['comfy'] = deps_list(
     'einops',

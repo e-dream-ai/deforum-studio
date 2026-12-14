@@ -30,6 +30,7 @@ class AppConfig(LogConfig):
     output_dir: str
     video_dir: str
     comfy_update: bool
+    comfy_auto_install: bool
     enable_onediff: bool
     allow_blocking_input_frame_lists: bool
     projectm_executable: str
@@ -63,6 +64,7 @@ class AppConfig(LogConfig):
             output_dir = config('OUTPUT_PATH', default=os.path.join(root_path, "output", "deforum")),
             video_dir = config('VIDEO_PATH', default=os.path.join(root_path, "output", "video")),
             comfy_update = config('COMFY_UPDATE', default=False, cast=bool),
+            comfy_auto_install = config('COMFY_AUTO_INSTALL', default=True, cast=bool),
             enable_onediff = config('ENABLE_ONEDIFF', default=True, cast=bool),
             allow_blocking_input_frame_lists = config('ALLOW_BLOCKING_INPUT_FRAME_LISTS', default=False, cast=bool),
             projectm_executable = config('PROJECTM_EXECUTABLE', default="projectMCli"),
