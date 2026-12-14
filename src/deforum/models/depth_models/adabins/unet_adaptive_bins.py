@@ -134,7 +134,7 @@ class UnetAdaptiveBins(nn.Module):
         if os.path.isfile(predicted_gep_cache_testilfe):
             basemodel = torch.hub.load(predicted_torch_model_cache_path, basemodel_name, pretrained=True, source = 'local')        
         else:
-            basemodel = torch.hub.load('rwightman/gen-efficientnet-pytorch', basemodel_name, pretrained=True)
+            basemodel = torch.hub.load('rwightman/gen-efficientnet-pytorch:master', basemodel_name, pretrained=True)
         if DEBUG_MODE:
             logger.info('Done.')
 
